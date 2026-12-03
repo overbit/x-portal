@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {DEFAULT_PROFILE,validateProfile} from '../shared/profile.js';
 import {validateLibrary,libraryFromProfile,activeProfile,updateActiveProfile} from '../shared/profile-library.js';
-import {allowedNavigation,gamePage} from './navigation.js';
+import {allowedNavigation,gamePage,guardNavigation,navigationOrigin,navigationErrorCode} from './navigation.js';
 import {supportDestination} from '../shared/support.js';
 const directory=path.dirname(fileURLToPath(import.meta.url));
 const indexFile=path.join(directory,'../dist/index.html');
@@ -57,18 +57,25 @@ function guardRemote(win,profile) {
   const contents=win.webContents;
   remoteWindows.add(contents);windowProfiles.set(contents,profile);
   win.on('closed',()=>{remoteWindows.delete(contents);windowProfiles.delete(contents);});
-  const check=(event,url)=>{if(!allowedNavigation(url)) event.preventDefault();};
-  win.webContents.on('will-navigate',check);
-  win.webContents.on('will-redirect',check);
-  win.webContents.setWindowOpenHandler(({url})=>allowedNavigation(url)?{
-    action:'allow',overrideBrowserWindowOptions:{webPreferences:{sandbox:true,nodeIntegration:false,
-      contextIsolation:true,preload:path.join(directory,'../build-preloads/game.cjs')}}
-  }:{action:'deny'});
+  contents.on('will-navigate',guardNavigation);
+  contents.on('will-redirect',guardNavigation);
+  contents.on('did-fail-load',(_event,errorCode,errorDescription,validatedURL,isMainFrame)=>{
+    if(isMainFrame)console.error('[X Play] Navigation failed',{
+      code:navigationErrorCode(errorDescription),errorCode,origin:navigationOrigin(validatedURL)});
+  });
+  contents.setWindowOpenHandler(({url})=>{
+    if(!allowedNavigation(url)){
+      console.warn('[X Play] Blocked popup',navigationOrigin(url));
+      return {action:'deny'};
+    }
+    return {action:'allow',overrideBrowserWindowOptions:{webPreferences:{sandbox:true,nodeIntegration:false,
+      contextIsolation:true,preload:path.join(directory,'../build-preloads/game.cjs')}}};
+  });
   win.webContents.on('did-create-window',child=>guardRemote(child,profile));
   contents.on('did-navigate-in-page',(_event,_url,isMainFrame)=>{if(isMainFrame)contents.send('xplay:route');});
 }
 async function openGame(mode) {
-  const targets={remote:'https://www.xbox.com/play/remote',cloud:'https://www.xbox.com/play'};
+  const targets={remote:'https://play.xbox.com/remoteplay',cloud:'https://www.xbox.com/play'};
   if(!Object.hasOwn(targets,mode)) throw new Error('Unknown game mode');
   if(gameWindow && !gameWindow.isDestroyed()) {gameWindow.focus();return {opened:true,reused:true};}
   const selected=await readProfile();
@@ -82,6 +89,8 @@ async function openGame(mode) {
   catch(error) {
     // A later navigation can cancel the initial load during sign-in.
     if(error.code!=='ERR_ABORTED') {
+      console.error('[X Play] Xbox load failed',{
+        code:navigationErrorCode(error.code),errno:Number.isInteger(error.errno)?error.errno:undefined});
       if(!openedWindow.isDestroyed())openedWindow.close();
       throw new Error('The Xbox page could not be loaded. Check the connection and try again.');
     }

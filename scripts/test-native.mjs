@@ -43,14 +43,15 @@ try{
  await window.screenshot({path:out+'/xplay-controls.png'});
  await window.getByRole('button',{name:'Delete',exact:true}).click();await window.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal((await library()).activeId,activeBeforeImport);
  await window.getByRole('button',{name:'Close',exact:true}).click();
- await app.context().route('https://www.xbox.com/**',route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html><body><h1>Controlled Xbox origin fixture</h1><input aria-label="Chat"></body></html>'}));
+ await app.context().route('https://play.xbox.com/**',route=>route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><html><body><h1>Controlled Xbox origin fixture</h1><input aria-label="Chat"></body></html>'}));
  let remoteEvent=app.waitForEvent('window');await window.evaluate(()=>window.xplay.openGame('remote'));let remote=await remoteEvent;await remote.waitForFunction(()=>Boolean(window.__xplayControls));
+ assert.equal(new URL(remote.url()).origin,'https://play.xbox.com');
  assert.equal(await remote.evaluate(()=>typeof window.require),'undefined');assert.equal(await remote.evaluate(()=>typeof window.xplay),'undefined');
  assert.equal(await remote.evaluate(()=>Array.from(navigator.getGamepads()).some(pad=>pad?.id==='X Play keyboard and mouse')),true);
  const liveLibrary=await library(),physical=liveLibrary.profiles.find(row=>row.profile.name==='Physical pad');
  await window.evaluate(async value=>window.xplay.saveLibrary(value),{...liveLibrary,activeId:physical.id});
  await remote.evaluate(()=>history.pushState({},'', '/auth/example'));await remote.waitForFunction(()=>!window.__xplayControls);
- await remote.evaluate(()=>history.pushState({},'', '/play/remote'));await remote.waitForFunction(()=>Boolean(window.__xplayControls));
+ await remote.evaluate(()=>history.pushState({},'', '/remoteplay'));await remote.waitForFunction(()=>Boolean(window.__xplayControls));
  assert.equal(await remote.evaluate(()=>Array.from(navigator.getGamepads()).some(pad=>pad?.id==='X Play keyboard and mouse')),true,'Open game keeps its chosen profile');await remote.close();
  remoteEvent=app.waitForEvent('window');await window.evaluate(()=>window.xplay.openGame('remote'));remote=await remoteEvent;await remote.getByRole('heading',{name:'Controlled Xbox origin fixture'}).waitFor();assert.equal(await remote.evaluate(()=>Boolean(window.__xplayControls)),false);assert.equal(await remote.evaluate(()=>Array.from(navigator.getGamepads()).some(pad=>pad?.id==='X Play keyboard and mouse')),false,'Next game adopts new selection');await remote.close();
  results.push({app:'xplay',scenarios:['real-sandbox-preload-on-controlled-origin','no-remote-node-or-IPC','per-game-profile-snapshot','SPA-route-cleanup'],passed:true});
